@@ -40,6 +40,7 @@ function createService(options: {
   cursor: bigint;
   safeHead: bigint;
   head: bigint;
+  confirmations?: bigint;
   logs: unknown[];
   storedQueries: { id: string }[];
   readContract: () => Promise<unknown>;
@@ -72,6 +73,7 @@ function createService(options: {
       reputationManager: `0x${'9'.repeat(40)}`,
     },
     startBlock: 0n,
+    confirmations: options.confirmations ?? 5n,
   };
   const config = { get: () => false } as unknown as ConfigService<EnvironmentVariables, true>;
   const service = new IndexerService(
@@ -133,6 +135,24 @@ describe('IndexerService.indexUnsafeQueries', () => {
     await service.indexNextRange();
     await service.indexUnsafeQueries();
     expect(prisma.query.upsert).not.toHaveBeenCalled();
+  });
+
+  it('skips the scan without confirmations, where the safe head is already the latest block', async () => {
+    const { service, getLogs } = createService({
+      cursor: 105n,
+      safeHead: 105n,
+      head: 105n,
+      confirmations: 0n,
+      logs: [],
+      storedQueries: [],
+      readContract: () => Promise.resolve(queryInfo),
+    });
+    await expect(service.indexNextRange()).resolves.toBe(true);
+    getLogs.mockClear();
+
+    await service.indexUnsafeQueries();
+    // fromBlock 106 against a node at 105 is rejected as out of range, failing every tick
+    expect(getLogs).not.toHaveBeenCalled();
   });
 });
 

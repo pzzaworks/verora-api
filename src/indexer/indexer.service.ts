@@ -127,6 +127,9 @@ export class IndexerService implements OnApplicationBootstrap, OnModuleDestroy {
    */
   async indexUnsafeQueries(): Promise<void> {
     if (this.status.lastIndexedBlock === null) return;
+    // Without confirmations the safe head is the latest block, so there is no unsafe tail; scanning
+    // from one past it would ask the node for a range starting above its head, which it rejects.
+    if (this.chain.confirmations === 0n) return;
     // `latest` instead of a block number read beforehand: behind a load-balanced RPC the node serving the
     // logs can be a block behind the one that reported the head, and would reject a range past its own
     const rawLogs = await this.chain.publicClient.getLogs({
