@@ -144,11 +144,11 @@ export class OracleService implements OnApplicationBootstrap, OnModuleDestroy {
       address: this.chain.addresses.queryConsumer,
       abi: queryConsumerAbi,
       functionName: 'authorizedFinalizers',
-      args: [this.chain.oracleWallet.account.address],
+      args: [this.chain.oracleSender.address],
     });
     if (!authorized) {
       this.logger.warn(
-        `Oracle signer ${this.chain.oracleWallet.account.address} is not an authorized finalizer; ` +
+        `Oracle signer ${this.chain.oracleSender.address} is not an authorized finalizer; ` +
           'responses will still be relayed but queries can only settle through expiry.',
       );
     }
@@ -392,25 +392,27 @@ export class OracleService implements OnApplicationBootstrap, OnModuleDestroy {
     return status === QUERY_STATUS_COMPLETED || status === QUERY_STATUS_FAILED;
   }
 
-  /** Simulates first (so reverts never cost gas), then sends and waits for the receipt */
+  /**
+   * Simulates first (so reverts never cost gas), then sends and waits for the receipt. A transaction that is
+   * not mined in time is replaced with higher fees by the sender, so a dropped one cannot stall later writes.
+   */
   private async write(call: OracleCall): Promise<void> {
-    const wallet = this.chain.oracleWallet;
+    const sender = this.chain.oracleSender;
     const to = this.chain.addresses.queryConsumer;
     const data = encodeFunctionData({ abi: queryConsumerAbi, ...call });
     const { functionName } = call;
     try {
-      await this.chain.publicClient.call({ account: wallet.account, to, data });
-      const gas = await this.chain.publicClient.estimateGas({ account: wallet.account, to, data });
+      await this.chain.publicClient.call({ account: sender.address, to, data });
+      const gas = await this.chain.publicClient.estimateGas({ account: sender.address, to, data });
       // Headroom: settling clears and creates storage, so a transaction landing between the estimate and
       // inclusion can raise the cost (a fresh slot is ~100k gas on Sepolia). Unused gas is not charged.
-      const hash = await wallet.sendTransaction({
+      const receipt = await sender.send({
         to,
         data,
         gas: gas + (gas * GAS_BUFFER_PERCENT) / 100n,
       });
-      const receipt = await this.chain.publicClient.waitForTransactionReceipt({ hash });
       if (receipt.status !== 'success')
-        throw new Error(`${functionName} transaction ${hash} reverted`);
+        throw new Error(`${functionName} transaction ${receipt.transactionHash} reverted`);
     } catch (error) {
       if (this.isAlreadyHandled(functionName, error)) return;
       throw error;

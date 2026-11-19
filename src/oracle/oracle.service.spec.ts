@@ -1,14 +1,9 @@
 import type { ConfigService } from '@nestjs/config';
-import {
-  BaseError,
-  decodeFunctionData,
-  encodeErrorResult,
-  type Hex,
-  type TransactionRequest,
-} from 'viem';
+import { BaseError, decodeFunctionData, encodeErrorResult, type Hex } from 'viem';
 import { describe, expect, it, vi } from 'vitest';
 import { queryConsumerAbi } from '../chain/abis.js';
 import type { ChainService } from '../chain/chain.service.js';
+import type { TransactionRequest } from '../chain/transaction-sender.js';
 import type { EnvironmentVariables } from '../config/env.validation.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { OracleService } from './oracle.service.js';
@@ -40,12 +35,13 @@ function createService(
       readContract,
       call: callError ? vi.fn().mockRejectedValue(callError) : vi.fn().mockResolvedValue({}),
       estimateGas: vi.fn().mockResolvedValue(100_000n),
-      waitForTransactionReceipt: vi.fn().mockResolvedValue({ status: 'success' }),
     },
     addresses: { queryConsumer: `0x${'2'.repeat(40)}` },
-    oracleWallet: {
-      account: { address: `0x${'3'.repeat(40)}` },
-      sendTransaction: vi.fn((_tx: TransactionRequest) => Promise.resolve(`0x${'4'.repeat(64)}`)),
+    oracleSender: {
+      address: `0x${'3'.repeat(40)}`,
+      send: vi.fn((_tx: TransactionRequest) =>
+        Promise.resolve({ status: 'success', transactionHash: `0x${'4'.repeat(64)}` }),
+      ),
     },
   };
   const config = { get: () => false } as unknown as ConfigService<EnvironmentVariables, true>;
@@ -54,7 +50,7 @@ function createService(
     chain as unknown as ChainService,
     config,
   );
-  return { service, update, findMany, sendTransaction: chain.oracleWallet.sendTransaction };
+  return { service, update, findMany, send: chain.oracleSender.send };
 }
 
 describe('OracleService.settleReady', () => {
@@ -92,7 +88,7 @@ describe('OracleService.settleReady', () => {
 
   it('finalizes with only the agents whose responses the aggregation accepted', async () => {
     const agent = (digit: string): Hex => `0x${digit.repeat(64)}`;
-    const { service, sendTransaction } = createService(
+    const { service, send } = createService(
       { deadline: new Date(CHAIN_NOW.getTime() - 1000), settleAttempts: 0 },
       [
         { agentId: agent('a'), responseData: '0xaa' },
@@ -102,13 +98,13 @@ describe('OracleService.settleReady', () => {
     );
     await service.settleReady();
 
-    const data = sendTransaction.mock.calls[0]?.[0].data;
+    const data = send.mock.calls[0]?.[0].data;
     expect(data).toBeDefined();
-    const decoded = decodeFunctionData({ abi: queryConsumerAbi, data: data as Hex });
+    const decoded = decodeFunctionData({ abi: queryConsumerAbi, data: data });
     expect(decoded.functionName).toBe('finalizeQuery');
     expect(decoded.args).toEqual([QUERY_ID, '0xaa', [agent('a'), agent('c')]]);
     // 25% headroom over the 100k estimate
-    expect(sendTransaction.mock.calls[0]?.[0].gas).toBe(125_000n);
+    expect(send.mock.calls[0]?.[0].gas).toBe(125_000n);
   });
 
   it('treats FinalizationWindowOpen on expiry as not yet, without an error or backoff', async () => {
@@ -120,14 +116,14 @@ describe('OracleService.settleReady', () => {
     const callError = new BaseError('Execution reverted', {
       cause: Object.assign(new Error('revert'), { data: revert }),
     });
-    const { service, update, sendTransaction } = createService(
+    const { service, update, send } = createService(
       { deadline: new Date(CHAIN_NOW.getTime() - 1000), settleAttempts: 0 },
       [],
       callError,
     );
     await service.settleReady();
 
-    expect(sendTransaction).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
     const data = update.mock.calls[0]?.[0].data;
     expect(data?.settleAttempts).toBeUndefined();
     expect(data?.oracleError).toBeUndefined();
@@ -147,7 +143,7 @@ describe('OracleService settlement confirmation', () => {
     const callError = new BaseError('Execution reverted', {
       cause: Object.assign(new Error('revert'), { data: revert }),
     });
-    const { service, update, sendTransaction } = createService(
+    const { service, update, send } = createService(
       { deadline: new Date(CHAIN_NOW.getTime() - 1000), settleAttempts: 0 },
       [{ agentId: `0x${'a'.repeat(64)}`, responseData: '0xaa' }],
       callError,
@@ -155,7 +151,7 @@ describe('OracleService settlement confirmation', () => {
     );
     await service.settleReady();
 
-    expect(sendTransaction).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
     const data = update.mock.calls[0]?.[0].data as Record<string, unknown> | undefined;
     expect(data?.oracleState).toBeUndefined();
     expect(data?.nextSettleAt).toBeInstanceOf(Date);

@@ -82,7 +82,10 @@ export class StakingService {
     };
   }
 
-  /** Live positions for a staker, read from the contract for every agent they ever staked on */
+  /**
+   * Live positions for a staker, read from the contract for every agent they ever staked on. The reads go
+   * out together through the batching client, so one HTTP request carries them all (up to the batch size).
+   */
   async positions(staker: string): Promise<StakePosition[]> {
     const agents = await this.prisma.stakingEvent.findMany({
       where: { staker: staker.toLowerCase(), kind: 'staked' },
@@ -92,7 +95,7 @@ export class StakingService {
 
     const positions = await Promise.all(
       agents.map(async ({ agentId }) => {
-        const info = await this.chain.publicClient.readContract({
+        const info = await this.chain.batchPublicClient.readContract({
           address: this.chain.addresses.stakingPool,
           abi: stakingPoolAbi,
           functionName: 'getStake',

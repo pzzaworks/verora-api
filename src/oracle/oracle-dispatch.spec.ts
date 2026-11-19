@@ -5,13 +5,13 @@ import {
   encodeErrorResult,
   verifyTypedData,
   type Hex,
-  type TransactionRequest,
   type VerifyTypedDataParameters,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryConsumerAbi } from '../chain/abis.js';
 import type { ChainService } from '../chain/chain.service.js';
+import type { TransactionRequest } from '../chain/transaction-sender.js';
 import { safeFetch, type SafeFetchResult } from '../common/safe-fetch.js';
 import type { EnvironmentVariables } from '../config/env.validation.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
@@ -81,8 +81,8 @@ function createService(options: {
       ? Promise.resolve({ owner: owner.address, endpoint: ENDPOINT })
       : Promise.reject(new Error(`unexpected read ${functionName}`)),
   );
-  const sendTransaction = vi.fn((_tx: TransactionRequest) =>
-    Promise.resolve(`0x${'4'.repeat(64)}`),
+  const send = vi.fn((_tx: TransactionRequest) =>
+    Promise.resolve({ status: 'success', transactionHash: `0x${'4'.repeat(64)}` }),
   );
   const chain = {
     chain: { id: CHAIN_ID },
@@ -95,9 +95,8 @@ function createService(options: {
         ? vi.fn().mockRejectedValue(options.callError)
         : vi.fn().mockResolvedValue({}),
       estimateGas: vi.fn().mockResolvedValue(100_000n),
-      waitForTransactionReceipt: vi.fn().mockResolvedValue({ status: 'success' }),
     },
-    oracleWallet: { account: { address: `0x${'5'.repeat(40)}` }, sendTransaction },
+    oracleSender: { address: `0x${'5'.repeat(40)}`, send },
   };
   const prisma = {
     queryDispatch: { findMany, update },
@@ -109,7 +108,7 @@ function createService(options: {
     chain as unknown as ChainService,
     config,
   );
-  return { service, findMany, update, readContract, sendTransaction };
+  return { service, findMany, update, readContract, send };
 }
 
 function revert(errorName: 'QueryNotPending' | 'AlreadyResponded'): BaseError {
@@ -148,7 +147,7 @@ describe('OracleService.dispatchPending', () => {
   it('delivers to an agent the indexer has not reached yet, using its on-chain registration', async () => {
     // Queries are mirrored from unsafe blocks but agents only from the safe head, so an agent registered
     // right before its first query is not indexed yet
-    const { service, update, readContract, sendTransaction } = createService({
+    const { service, update, readContract, send } = createService({
       indexedAgent: null,
     });
     vi.mocked(safeFetch).mockResolvedValue(await signedAnswer('0x2a'));
@@ -162,9 +161,9 @@ describe('OracleService.dispatchPending', () => {
       }),
     );
     expect(vi.mocked(safeFetch).mock.calls[0]?.[0]).toBe(ENDPOINT);
-    const sent = sendTransaction.mock.calls[0]?.[0].data;
+    const sent = send.mock.calls[0]?.[0].data;
     expect(sent).toBeDefined();
-    expect(decodeFunctionData({ abi: queryConsumerAbi, data: sent as Hex }).functionName).toBe(
+    expect(decodeFunctionData({ abi: queryConsumerAbi, data: sent }).functionName).toBe(
       'submitResponseFor',
     );
     expect(update.mock.calls[0]?.[0].data.status).toBe('relayed');
@@ -182,14 +181,14 @@ describe('OracleService.dispatchPending', () => {
   it('fails a relay that finds the query already closed instead of reporting it relayed', async () => {
     // A requester can cancel while the oracle is still dispatching (the indexer only sees the
     // cancellation at the safe head): the answer is not recorded, so the dispatch did not succeed
-    const { service, update, sendTransaction } = createService({
+    const { service, update, send } = createService({
       indexedAgent: { endpoint: ENDPOINT, owner: owner.address },
       callError: revert('QueryNotPending'),
     });
     vi.mocked(safeFetch).mockResolvedValue(await signedAnswer('0x2a'));
     await service.dispatchPending();
 
-    expect(sendTransaction).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
     expect(update.mock.calls[0]?.[0].data).toMatchObject({
       status: 'failed',
       lastError: 'reverted with QueryNotPending',

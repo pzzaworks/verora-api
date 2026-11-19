@@ -2,19 +2,17 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   createPublicClient,
-  createWalletClient,
   webSocket,
-  type Account,
   type Address,
   type BlockTag,
   type Chain,
   type PublicClient,
   type Transport,
-  type WalletClient,
 } from 'viem';
 import { nonceManager, privateKeyToAccount } from 'viem/accounts';
 import { foundry, sepolia } from 'viem/chains';
-import { failover } from './failover-transport.js';
+import { failover, type FailoverOptions } from './failover-transport.js';
+import { TransactionSender } from './transaction-sender.js';
 import type { EnvironmentVariables, SupportedChain } from '../config/env.validation.js';
 
 interface ChainProfile {
@@ -22,6 +20,9 @@ interface ChainProfile {
   /** Head the indexer follows before subtracting `CONFIRMATIONS` */
   headTag: Extract<BlockTag, 'latest' | 'safe'>;
 }
+
+/** Upper bound of calls per JSON-RPC batch; hosted providers commonly cap batches at 100 or less */
+const RPC_BATCH_SIZE = 50;
 
 const CHAINS: Record<SupportedChain, ChainProfile> = {
   // Anvil reports `safe` as latest minus one epoch (32 blocks) and only mines on demand, so local
@@ -42,7 +43,8 @@ export interface ContractAddresses {
 
 /**
  * Single source of chain configuration: the public client, contract addresses, and the oracle
- * signer. The signer uses viem's nonce manager so concurrent transactions don't collide.
+ * signer. The signer uses viem's nonce manager so concurrent transactions don't collide, and replaces
+ * transactions that are not mined in time (see `TransactionSender`).
  */
 @Injectable()
 export class ChainService {
@@ -51,11 +53,18 @@ export class ChainService {
   readonly chain: Chain;
   private readonly headTag: ChainProfile['headTag'];
   readonly publicClient: PublicClient<Transport, Chain>;
+  /**
+   * Same endpoints with JSON-RPC batching, for fan-out reads: calls made together (for example a
+   * `Promise.all` of `readContract`s) go out as one HTTP request instead of one each. Multicall3 is no
+   * alternative because the local foundry chain has no multicall3 deployment. Over WebSocket, where
+   * batching does not apply, this is `publicClient`.
+   */
+  readonly batchPublicClient: PublicClient<Transport, Chain>;
   readonly addresses: ContractAddresses;
   readonly startBlock: bigint;
   readonly confirmations: bigint;
 
-  private readonly walletClient: WalletClient<Transport, Chain, Account> | null;
+  private readonly sender: TransactionSender | null;
 
   constructor(config: ConfigService<EnvironmentVariables, true>) {
     const profile = CHAINS[config.get('CHAIN', { infer: true })];
@@ -67,15 +76,23 @@ export class ChainService {
     if (websocket && rpcUrls.length > 1) {
       throw new Error('RPC_URL takes either one WS(S) endpoint or a list of HTTP(S) endpoints');
     }
-    const transport = websocket
-      ? webSocket(rpcUrls[0])
-      : failover(rpcUrls, {
-          timeout: 15_000,
-          onSwitch: (from, to, reason) =>
-            this.logger.warn(`RPC ${from} failed (${reason}), switched to ${to}`),
-        });
+    const failoverOptions: FailoverOptions = {
+      timeout: 15_000,
+      onSwitch: (from, to, reason) =>
+        this.logger.warn(`RPC ${from} failed (${reason}), switched to ${to}`),
+    };
+    const transport = websocket ? webSocket(rpcUrls[0]) : failover(rpcUrls, failoverOptions);
 
     this.publicClient = createPublicClient({ chain: this.chain, transport });
+    this.batchPublicClient = websocket
+      ? this.publicClient
+      : createPublicClient({
+          chain: this.chain,
+          transport: failover(rpcUrls, {
+            ...failoverOptions,
+            batch: { batchSize: RPC_BATCH_SIZE },
+          }),
+        });
     this.addresses = {
       agentRegistry: config.get('AGENT_REGISTRY_ADDRESS', { infer: true }),
       queryConsumer: config.get('QUERY_CONSUMER_ADDRESS', { infer: true }),
@@ -89,21 +106,25 @@ export class ChainService {
     const oracleKey = config.get('ORACLE_PRIVATE_KEY', { infer: true });
     if (config.get('ORACLE_ENABLED', { infer: true }) && oracleKey) {
       const account = privateKeyToAccount(oracleKey as `0x${string}`, { nonceManager });
-      this.walletClient = createWalletClient({ account, chain: this.chain, transport });
+      this.sender = new TransactionSender(
+        this.publicClient,
+        account,
+        new Logger(TransactionSender.name),
+      );
       this.logger.log(`Oracle signer ${account.address} on ${this.chain.name}`);
     } else {
-      this.walletClient = null;
+      this.sender = null;
     }
   }
 
-  /** Oracle wallet; throws when the oracle is disabled so callers can't silently skip writes */
-  get oracleWallet(): WalletClient<Transport, Chain, Account> {
-    if (!this.walletClient) throw new Error('Oracle signer is not configured');
-    return this.walletClient;
+  /** Oracle transaction sender; throws when the oracle is disabled so callers can't silently skip writes */
+  get oracleSender(): TransactionSender {
+    if (!this.sender) throw new Error('Oracle signer is not configured');
+    return this.sender;
   }
 
   get hasOracleSigner(): boolean {
-    return this.walletClient !== null;
+    return this.sender !== null;
   }
 
   /** Latest block that is considered safe to index: the chain profile's head minus `CONFIRMATIONS` */

@@ -13,6 +13,12 @@ export interface FailoverOptions {
   timeout: number;
   /** Called when the active endpoint changes; receives hosts only, never full URLs (they can carry keys) */
   onSwitch?: (from: string, to: string, reason: string) => void;
+  /**
+   * JSON-RPC batching: requests issued in the same tick (`wait` ms) travel to the active endpoint in one HTTP
+   * request of at most `batchSize` calls. A failed batch fails each of its requests, which then rotate to the
+   * next endpoint like any other request. Off by default.
+   */
+  batch?: { batchSize: number; wait?: number };
 }
 
 /**
@@ -31,7 +37,11 @@ export function failover(urls: readonly string[], options: FailoverOptions): Tra
   if (urls.length === 0) throw new Error('failover needs at least one RPC URL');
   const endpoints = urls.map((url) => ({
     host: new URL(url).host,
-    transport: http(url, { timeout: options.timeout, retryCount: 0 }),
+    transport: http(url, {
+      timeout: options.timeout,
+      retryCount: 0,
+      batch: options.batch ?? false,
+    }),
   }));
 
   return ({ chain, pollingInterval, timeout }) => {
