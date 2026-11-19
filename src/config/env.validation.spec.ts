@@ -42,6 +42,19 @@ describe('validateEnv', () => {
     expect(validateEnv({ ...base, INDEXER_ENABLED: 'false' }).INDEXER_ENABLED).toBe(false);
   });
 
+  it('rejects a contract address whose mixed-case checksum is wrong', () => {
+    // A broken EIP-55 checksum means a mistyped address. It used to pass, and the oracle then sent it to
+    // agents verbatim, where the SDK's request parser rejects it as an invalid queryConsumer
+    const mistyped = '0x5FbDB2315678afecb367f032d93F642f64180aA3';
+    expect(() => validateEnv({ ...base, QUERY_CONSUMER_ADDRESS: mistyped })).toThrow(
+      /QUERY_CONSUMER_ADDRESS/,
+    );
+    expect(
+      validateEnv({ ...base, QUERY_CONSUMER_ADDRESS: address.toLowerCase() })
+        .QUERY_CONSUMER_ADDRESS,
+    ).toBe(address.toLowerCase());
+  });
+
   it('requires the oracle key when the oracle is enabled', () => {
     expect(() => validateEnv({ ...base, ORACLE_ENABLED: 'true' })).toThrow(/ORACLE_PRIVATE_KEY/);
   });

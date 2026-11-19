@@ -72,16 +72,18 @@ export class AuthService {
     }
 
     const now = Date.now();
+    // parseSiweMessage turns a malformed timestamp into an Invalid Date, whose NaN time makes every
+    // comparison below false, so validity is checked explicitly instead of trusting the comparisons
     if (
-      !issuedAt ||
+      !isValidDate(issuedAt) ||
       now - issuedAt.getTime() > MAX_MESSAGE_AGE_MS ||
       issuedAt.getTime() > now + 60_000
     ) {
       throw new UnauthorizedException('SIWE message is too old or issued in the future');
     }
     if (
-      (expirationTime && expirationTime.getTime() <= now) ||
-      (notBefore && notBefore.getTime() > now)
+      (expirationTime && (!isValidDate(expirationTime) || expirationTime.getTime() <= now)) ||
+      (notBefore && (!isValidDate(notBefore) || notBefore.getTime() > now))
     ) {
       throw new UnauthorizedException('SIWE message is not currently valid');
     }
@@ -108,6 +110,10 @@ export class AuthService {
     const token = await this.jwt.signAsync({ sub: wallet } satisfies SessionPayload);
     return { token, address: wallet, expiresIn: AuthService.SESSION_TTL_SECONDS };
   }
+}
+
+function isValidDate(date: Date | undefined): date is Date {
+  return date !== undefined && !Number.isNaN(date.getTime());
 }
 
 /** Origin of a SIWE `uri`, or an empty string when it isn't a valid URL (never an allowed origin) */

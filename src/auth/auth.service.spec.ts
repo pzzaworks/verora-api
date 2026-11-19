@@ -99,6 +99,23 @@ describe('AuthService', () => {
     await expect(service.verify(stale.message, stale.signature)).rejects.toThrow(/too old/);
   });
 
+  it('rejects an unparseable Issued At instead of skipping the freshness check', async () => {
+    // viem parses a malformed timestamp to an Invalid Date, and every comparison with NaN is false, so
+    // the age check used to pass; viem's own validation only covers Expiration Time and Not Before
+    const nonce = await service.createNonce();
+    const message = createSiweMessage({
+      address: account.address,
+      chainId: CHAIN_ID,
+      domain: DOMAIN,
+      nonce,
+      uri: `https://${DOMAIN}`,
+      version: '1',
+      issuedAt: new Date(),
+    }).replace(/^Issued At: .+$/m, 'Issued At: whenever');
+    const signature = await account.signMessage({ message });
+    await expect(service.verify(message, signature)).rejects.toThrow(/too old/);
+  });
+
   it('rejects a URI whose origin is not an allowed app origin', async () => {
     const foreign = await signIn({ uri: 'https://evil.test/login' });
     await expect(service.verify(foreign.message, foreign.signature)).rejects.toThrow(/URI/);

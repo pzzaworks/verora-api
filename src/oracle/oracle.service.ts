@@ -51,12 +51,24 @@ type OracleCall =
   | { functionName: 'finalizeQuery'; args: readonly [Hex, Hex, readonly Hex[]] }
   | { functionName: 'failExpiredQuery'; args: readonly [Hex] };
 
-/** Revert reasons that mean someone else already moved the query forward */
-const ALREADY_HANDLED_ERRORS = new Set([
-  'AlreadyResponded',
-  'QueryNotPending',
-  'QueryNotInProgress',
+/**
+ * Per call, the revert reasons that mean its effect is already on-chain. A relay that finds the query
+ * closed (QueryNotPending) is deliberately not one of them: the answer was not recorded.
+ */
+const ALREADY_HANDLED_ERRORS = new Map<OracleCall['functionName'], ReadonlySet<string>>([
+  // The answer landed earlier (a previous attempt whose receipt timed out, or the agent itself)
+  ['submitResponseFor', new Set(['AlreadyResponded'])],
+  // Settled already; `settle` still confirms the closed status on-chain before trusting it
+  ['finalizeQuery', new Set(['QueryNotInProgress'])],
+  ['failExpiredQuery', new Set(['QueryNotPending'])],
 ]);
+
+/**
+ * Relay reverts after which the agent's answer can never be recorded: the deadline passed
+ * (QueryExpired), or the query was cancelled or settled first (QueryNotPending). The dispatch fails at
+ * once instead of being retried or reported as relayed.
+ */
+const RELAY_CLOSED_ERRORS = new Set(['QueryExpired', 'QueryNotPending']);
 
 /**
  * Revert reasons that mean "not yet" rather than failure: chain time has not passed the deadline
@@ -144,14 +156,17 @@ export class OracleService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** Sends due dispatches to agents and relays valid signed responses */
   async dispatchPending(): Promise<void> {
-    const now = await this.chainTime();
+    // Deadlines are enforced against block time. Retry backoff is not: nextAttemptAt is written from the
+    // wall clock (and defaults to the database's now()), while the latest block's timestamp trails it by
+    // up to a block interval, which would hold back every first attempt and stretch every backoff.
+    const chainNow = await this.chainTime();
     const dispatches = await this.prisma.queryDispatch.findMany({
       where: {
         status: 'pending',
-        nextAttemptAt: { lte: now },
+        nextAttemptAt: { lte: new Date() },
         query: {
           status: { in: ['pending', 'in_progress'] },
-          deadline: { gt: now },
+          deadline: { gt: chainNow },
           cancelled: false,
         },
       },
@@ -169,17 +184,15 @@ export class OracleService implements OnApplicationBootstrap, OnModuleDestroy {
             data: { status: 'relayed', attempts: { increment: 1 }, lastError: null },
           });
         } catch (error) {
-          // QueryExpired means the response reached the chain after the deadline and was NOT
-          // recorded: the query is closed for this agent, so the dispatch failed for good. It used to
-          // count as "already handled" and showed as a successful relay.
-          const expired = this.revertName(error) === 'QueryExpired';
+          const revert = this.revertName(error);
+          const closed = revert !== null && RELAY_CLOSED_ERRORS.has(revert);
           const attempts = dispatch.attempts + 1;
           const backoff = Math.min(5000 * 2 ** dispatch.attempts, MAX_BACKOFF_MS);
           await this.prisma.queryDispatch.update({
             where: { queryId_agentId: { queryId: dispatch.queryId, agentId: dispatch.agentId } },
             data: {
               attempts,
-              status: expired || attempts >= MAX_ATTEMPTS ? 'failed' : 'pending',
+              status: closed || attempts >= MAX_ATTEMPTS ? 'failed' : 'pending',
               nextAttemptAt: new Date(Date.now() + backoff),
               lastError: this.describe(error).slice(0, 500),
             },
@@ -196,8 +209,7 @@ export class OracleService implements OnApplicationBootstrap, OnModuleDestroy {
     query: { id: string; requester: string; queryType: string; queryData: string; deadline: Date },
     agentId: Hex,
   ): Promise<void> {
-    const agent = await this.prisma.agent.findUnique({ where: { id: agentId } });
-    if (!agent) throw new Error('Agent is not indexed');
+    const agent = await this.agentTarget(agentId);
 
     const request: AgentQueryRequest = {
       version: AGENT_PROTOCOL_VERSION,
@@ -226,7 +238,7 @@ export class OracleService implements OnApplicationBootstrap, OnModuleDestroy {
 
     // Verify before spending gas; supports EOA and ERC-1271 owners
     const valid = await this.chain.publicClient.verifyTypedData({
-      address: agent.owner as Address,
+      address: agent.owner,
       domain: responseDomain(this.chain.chain.id, this.chain.addresses.queryConsumer),
       types: responseTypes,
       primaryType: 'Response',
@@ -244,6 +256,27 @@ export class OracleService implements OnApplicationBootstrap, OnModuleDestroy {
       functionName: 'submitResponseFor',
       args: [query.id as Hex, agentId, responseData, signature],
     });
+  }
+
+  /**
+   * Endpoint and owner of an assigned agent. Queries are mirrored from unsafe blocks but agents only at
+   * the safe head, so an agent registered right before its first query can be missing from the index for
+   * longer than the dispatch retries last; it is then read from the registry instead.
+   */
+  private async agentTarget(agentId: Hex): Promise<{ endpoint: string; owner: Address }> {
+    const indexed = await this.prisma.agent.findUnique({
+      where: { id: agentId },
+      select: { endpoint: true, owner: true },
+    });
+    if (indexed) return { endpoint: indexed.endpoint, owner: indexed.owner as Address };
+
+    const registered = await this.chain.publicClient.readContract({
+      address: this.chain.addresses.agentRegistry,
+      abi: agentRegistryAbi,
+      functionName: 'getAgent',
+      args: [agentId],
+    });
+    return { endpoint: registered.endpoint, owner: registered.owner };
   }
 
   /** Finalizes or expires queries whose dispatching is over */
@@ -379,14 +412,16 @@ export class OracleService implements OnApplicationBootstrap, OnModuleDestroy {
       if (receipt.status !== 'success')
         throw new Error(`${functionName} transaction ${hash} reverted`);
     } catch (error) {
-      if (this.isAlreadyHandled(error)) return;
+      if (this.isAlreadyHandled(functionName, error)) return;
       throw error;
     }
   }
 
-  private isAlreadyHandled(error: unknown): boolean {
+  private isAlreadyHandled(functionName: OracleCall['functionName'], error: unknown): boolean {
     const errorName = this.revertName(error);
-    return errorName !== null && ALREADY_HANDLED_ERRORS.has(errorName);
+    return (
+      errorName !== null && (ALREADY_HANDLED_ERRORS.get(functionName)?.has(errorName) ?? false)
+    );
   }
 
   /** Decodes a protocol custom error from a failed call, if there is one */

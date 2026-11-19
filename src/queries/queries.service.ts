@@ -53,7 +53,9 @@ export class QueriesService {
     const [queries, total] = await Promise.all([
       this.prisma.query.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
+        // createdAt is a block timestamp shared by every query of a block; the ID makes the order total,
+        // so offset pages never repeat or skip a query
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         skip: query.skip,
         take: query.limit,
       }),

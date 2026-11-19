@@ -1,8 +1,8 @@
 import { plainToInstance, Transform } from 'class-transformer';
 import {
   ArrayNotEmpty,
+  buildMessage,
   IsBoolean,
-  IsEthereumAddress,
   IsIn,
   IsInt,
   IsOptional,
@@ -13,7 +13,9 @@ import {
   Min,
   MinLength,
   validateSync,
+  ValidateBy,
 } from 'class-validator';
+import { isAddress } from 'viem';
 
 /** `foundry` is local Anvil for development; `sepolia` is Ethereum Sepolia (chain 11155111) */
 export const SUPPORTED_CHAINS = ['foundry', 'sepolia'] as const;
@@ -28,6 +30,23 @@ const toList = ({ value }: { value: unknown }) =>
         .map((item) => item.trim())
         .filter(Boolean)
     : value;
+
+/**
+ * An Ethereum address whose EIP-55 checksum is valid when it is written in mixed case. class-validator's
+ * IsEthereumAddress ignores the checksum, so a mistyped address passed and was then sent to agents,
+ * which reject it (the SDK parses addresses strictly).
+ */
+function IsChecksumAddress(): PropertyDecorator {
+  return ValidateBy({
+    name: 'isChecksumAddress',
+    validator: {
+      validate: (value: unknown) => typeof value === 'string' && isAddress(value, { strict: true }),
+      defaultMessage: buildMessage(
+        (prefix) => `${prefix}$property must be an Ethereum address with a valid checksum`,
+      ),
+    },
+  });
+}
 
 /**
  * Environment schema. The API refuses to start when anything required is missing or malformed,
@@ -59,19 +78,19 @@ export class EnvironmentVariables {
   @IsUrl({ require_tld: false, protocols: ['http', 'https', 'ws', 'wss'] }, { each: true })
   RPC_URL!: string[];
 
-  @IsEthereumAddress()
+  @IsChecksumAddress()
   AGENT_REGISTRY_ADDRESS!: string;
 
-  @IsEthereumAddress()
+  @IsChecksumAddress()
   QUERY_CONSUMER_ADDRESS!: string;
 
-  @IsEthereumAddress()
+  @IsChecksumAddress()
   STAKING_POOL_ADDRESS!: string;
 
-  @IsEthereumAddress()
+  @IsChecksumAddress()
   REPUTATION_MANAGER_ADDRESS!: string;
 
-  @IsEthereumAddress()
+  @IsChecksumAddress()
   PAYMENT_ROUTER_ADDRESS!: string;
 
   /** Block the contracts were deployed at; the indexer starts here on a fresh database */

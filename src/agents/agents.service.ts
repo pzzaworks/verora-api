@@ -139,8 +139,10 @@ export class AgentsService implements OnApplicationBootstrap, OnModuleDestroy {
             )
           : null;
 
-      await this.prisma.agent.update({
-        where: { id: agent.id },
+      // Only if the URI is still the one fetched: the indexer may have synced a new one meanwhile (the batch
+      // is read up front and fetched one by one), and it must stay pending instead of getting stale metadata
+      await this.prisma.agent.updateMany({
+        where: { id: agent.id, metadataUri: agent.metadataUri },
         data: {
           metadata: metadata ? (metadata as Prisma.InputJsonObject) : Prisma.DbNull,
           metadataFetchedAt: new Date(),
