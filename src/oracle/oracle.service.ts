@@ -56,7 +56,6 @@ const ALREADY_HANDLED_ERRORS = new Set([
   'AlreadyResponded',
   'QueryNotPending',
   'QueryNotInProgress',
-  'QueryExpired',
 ]);
 
 /**
@@ -170,13 +169,17 @@ export class OracleService implements OnApplicationBootstrap, OnModuleDestroy {
             data: { status: 'relayed', attempts: { increment: 1 }, lastError: null },
           });
         } catch (error) {
+          // QueryExpired means the response reached the chain after the deadline and was NOT
+          // recorded: the query is closed for this agent, so the dispatch failed for good. It used to
+          // count as "already handled" and showed as a successful relay.
+          const expired = this.revertName(error) === 'QueryExpired';
           const attempts = dispatch.attempts + 1;
           const backoff = Math.min(5000 * 2 ** dispatch.attempts, MAX_BACKOFF_MS);
           await this.prisma.queryDispatch.update({
             where: { queryId_agentId: { queryId: dispatch.queryId, agentId: dispatch.agentId } },
             data: {
               attempts,
-              status: attempts >= MAX_ATTEMPTS ? 'failed' : 'pending',
+              status: expired || attempts >= MAX_ATTEMPTS ? 'failed' : 'pending',
               nextAttemptAt: new Date(Date.now() + backoff),
               lastError: this.describe(error).slice(0, 500),
             },
