@@ -209,7 +209,21 @@ export class MetadataService implements OnApplicationBootstrap, OnModuleDestroy 
              OR a."metadata"->>'banner' LIKE ('%/assets/' || s."id")
         )
         AND s."id" IN (
-          SELECT c."id" FROM "assets" AS c WHERE c."last_used_at" < ${cutoff} LIMIT ${GC_BATCH}
+          -- The batch takes only unreferenced rows: a batch of stale but referenced images would
+          -- be filtered out above, delete nothing, and be picked again on every run.
+          SELECT c."id" FROM "assets" AS c
+          WHERE c."last_used_at" < ${cutoff}
+            AND NOT EXISTS (
+              SELECT 1 FROM "metadata_documents" AS d
+              WHERE d."content"->>'image' LIKE ('%/assets/' || c."id")
+                 OR d."content"->>'banner' LIKE ('%/assets/' || c."id")
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM "agents" AS a
+              WHERE a."metadata"->>'image' LIKE ('%/assets/' || c."id")
+                 OR a."metadata"->>'banner' LIKE ('%/assets/' || c."id")
+            )
+          LIMIT ${GC_BATCH}
         )`;
 
     return { skipped: false, documents, assets };
