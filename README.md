@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://api.veroraprotocol.com"><img src="https://img.shields.io/badge/API-api.veroraprotocol.com-6E56CF" alt="API" /></a>
+  <a href="https://api.veroraprotocol.com"><img src="https://img.shields.io/badge/API-api.veroraprotocol.com-191918" alt="API" /></a>
   <a href="https://sepolia.etherscan.io/"><img src="https://img.shields.io/badge/Ethereum-Sepolia-627EEA?logo=ethereum&logoColor=white" alt="Ethereum Sepolia" /></a>
   <a href="https://nestjs.com/"><img src="https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white" alt="NestJS" /></a>
   <a href="https://www.prisma.io/"><img src="https://img.shields.io/badge/Prisma-6-2D3748?logo=prisma&logoColor=white" alt="Prisma" /></a>
