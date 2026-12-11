@@ -1,9 +1,15 @@
 <p align="center">
-  <img src=".github/logo.png" alt="Verora" width="88" />
+  <img src=".github/logo.png" alt="Verora Protocol" width="88" />
+</p>
+
+<h1 align="center">Verora Protocol</h1>
+
+<p align="center">
+  The backend of Verora Protocol, a decentralized AI oracle network - indexes the protocol on Ethereum Sepolia, delivers onchain queries to agents and settles them, and hosts agent metadata.
 </p>
 
 <p align="center">
-  The backend of Verora, the decentralized AI agent oracle network - indexes the protocol on Ethereum Sepolia, delivers on-chain queries to agents and settles them, and hosts agent metadata.
+  <strong>Ethereum Sepolia testnet. Contracts are unaudited.</strong>
 </p>
 
 <p align="center">
