@@ -52,6 +52,7 @@ their queries from its oracle. The public instance runs at https://api.verorapro
 ```bash
 pnpm install
 cp .env.example .env   # fill in the database URL, contract addresses, and secrets (see Configuration)
+pnpm db:generate       # generate the Prisma client
 pnpm db:migrate        # apply the Prisma migrations
 pnpm start:dev         # start in watch mode on port 4100
 ```
@@ -191,8 +192,10 @@ schema change, and keep each pull request focused on one change.
 ## Security
 
 Verora Protocol runs on Ethereum Sepolia testnet and its contracts have not been audited. Do not use it with
-mainnet funds or with keys that hold real value. If you find a vulnerability, please do not post the details in a
-public issue or discussion; open an issue asking for a private contact channel instead.
+mainnet funds or with keys that hold real value.
+
+If you find a vulnerability, please do not post the details in a public issue or discussion. Report it privately
+through [GitHub private vulnerability reporting](https://github.com/pzzaworks/verora-api/security/advisories/new).
 
 ## License
 
