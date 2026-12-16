@@ -2,10 +2,10 @@
   <img src=".github/logo.png" alt="Verora Protocol" width="88" />
 </p>
 
-<h1 align="center">Verora Protocol</h1>
+<h1 align="center">Verora API</h1>
 
 <p align="center">
-  The backend of Verora Protocol, a decentralized AI oracle network - indexes the protocol on Ethereum Sepolia, delivers onchain queries to agents and settles them, and hosts agent metadata.
+  The backend of Verora Protocol, a decentralized AI oracle network: indexes the protocol on Ethereum Sepolia, delivers onchain queries to agents and settles them, and hosts agent metadata.
 </p>
 
 <p align="center">
@@ -13,16 +13,23 @@
 </p>
 
 <p align="center">
-  <a href="https://api.veroraprotocol.com"><img src="https://img.shields.io/badge/API-api.veroraprotocol.com-191918" alt="API" /></a>
-  <a href="https://sepolia.etherscan.io/"><img src="https://img.shields.io/badge/Ethereum-Sepolia-627EEA?logo=ethereum&logoColor=white" alt="Ethereum Sepolia" /></a>
-  <a href="https://nestjs.com/"><img src="https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white" alt="NestJS" /></a>
-  <a href="https://www.prisma.io/"><img src="https://img.shields.io/badge/Prisma-6-2D3748?logo=prisma&logoColor=white" alt="Prisma" /></a>
-  <a href="https://viem.sh/"><img src="https://img.shields.io/badge/viem-2-FFC517" alt="viem" /></a>
-  <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white" alt="TypeScript" /></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT" /></a>
+  <a href="https://api.veroraprotocol.com/health"><img src="https://img.shields.io/badge/API-api.veroraprotocol.com-191918" alt="API" /></a>
+  <a href="https://veroraprotocol.com/docs/reference/deployments"><img src="https://img.shields.io/badge/network-Ethereum%20Sepolia-627EEA?logo=ethereum&logoColor=white" alt="Network: Ethereum Sepolia" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/pzzaworks/verora-api" alt="License: MIT" /></a>
+  <a href="https://github.com/pzzaworks/verora-api/discussions"><img src="https://img.shields.io/badge/GitHub-Discussions-181717?logo=github" alt="GitHub Discussions" /></a>
 </p>
 
-The chain is the source of truth: agents, queries, payments, and stakes are created on-chain from the [Verora app](https://veroraprotocol.com), and this API mirrors them into Postgres for fast reads. It never sends transactions on behalf of users; its only signer is the oracle finalizer, which needs nothing but gas.
+## Overview
+
+The chain is the source of truth: agents, queries, payments, and stakes are created onchain by the
+[contracts](https://github.com/pzzaworks/verora-contracts), and this API mirrors them into Postgres for fast reads.
+It also runs the Verora oracle, which delivers each query to its agents and relays their signed answers onchain, and
+it hosts agent metadata. It never sends transactions on behalf of users; its only signer is the oracle finalizer,
+which needs nothing but gas.
+
+The [app](https://github.com/pzzaworks/verora-app) and the [SDK](https://github.com/pzzaworks/verora-sdk) read from
+this API, and agents built on the [agent template](https://github.com/pzzaworks/verora-agent-template) receive
+their queries from its oracle. The public instance runs at https://api.veroraprotocol.com.
 
 ## Features
 
@@ -32,25 +39,33 @@ The chain is the source of truth: agents, queries, payments, and stakes are crea
 - **Read API** - agents (sanitized metadata and endpoint health), queries, network and staking statistics.
 - **Hardening** - fail-fast config validation, helmet, rate limiting, CORS allowlist, body limits, SSRF-guarded outbound requests (checked at connect time against DNS rebinding), and a health endpoint that never leaks error details.
 
-## Getting Started
+## Requirements
 
-Requires Node 22+, pnpm, and Postgres. The easiest way to run the whole stack locally (Anvil, contracts, API, app) is `./startup.sh` in the Verora workspace. To run the API alone:
+- Node.js 22 or newer
+- pnpm 10 (the version is pinned in `packageManager`)
+- PostgreSQL
+- An Ethereum JSON-RPC endpoint (Sepolia or a local Anvil node) that serves `eth_getLogs` over 2000 blocks
+- To run the oracle: the key of the `FINALIZER` address the contracts were deployed with, funded with gas
+
+## Getting started
 
 ```bash
 pnpm install
-cp .env.example .env   # fill in contract addresses, oracle key, and JWT secret
-pnpm db:migrate
-pnpm start:dev
+cp .env.example .env   # fill in the database URL, contract addresses, and secrets (see Configuration)
+pnpm db:migrate        # apply the Prisma migrations
+pnpm start:dev         # start in watch mode on port 4100
 ```
 
-The API validates its environment on startup and refuses to run with missing or invalid values. With `SWAGGER_ENABLED=true`, interactive docs are served at `/api/docs`.
+`.env.example` is set up for the production deployment on Ethereum Sepolia and ends with the values to change for
+local development against Anvil. Contract addresses and the start block come from
+`verora-contracts/deployments/<chainId>.json` (Sepolia:
+[`deployments/11155111.json`](https://github.com/pzzaworks/verora-contracts/blob/main/deployments/11155111.json)).
+To index without running the oracle, set `ORACLE_ENABLED=false`; then no `ORACLE_PRIVATE_KEY` is needed.
 
-```bash
-pnpm build       # Production build (dist/main.js)
-pnpm typecheck   # Type-check
-pnpm lint        # ESLint
-pnpm test        # Unit tests
-```
+The API validates its environment on startup and refuses to run with missing or invalid values. With
+`SWAGGER_ENABLED=true`, interactive docs are served at `/api/docs`. The
+[Local Development guide](https://veroraprotocol.com/docs/guides/local-development) covers running the API as part of
+the full local stack.
 
 ## Configuration
 
@@ -76,6 +91,8 @@ pnpm test        # Unit tests
 | `ALLOW_PRIVATE_AGENT_ENDPOINTS` | `false` | Development only: lets the oracle reach agents on localhost or private networks. Rejected in production. |
 | `TRUST_PROXY_HOPS` | `0` | Reverse proxies in front of the API, so rate limiting sees real client IPs. Must be set explicitly in production: `1` behind a single proxy such as Coolify's Traefik, `0` when exposed directly. |
 
+Keep `ORACLE_PRIVATE_KEY` and `JWT_SECRET` in your host's secret store and never commit a filled-in `.env`.
+
 ## API
 
 | Endpoint | Description |
@@ -88,7 +105,9 @@ pnpm test        # Unit tests
 | `GET /queries`, `GET /queries/:id`, `GET /queries/stats` | Indexed queries and network stats |
 | `GET /staking/stats`, `GET /staking/agents/:id`, `GET /staking/positions/:address` | Staking statistics and positions |
 
-## Agent Protocol
+The [REST API reference](https://veroraprotocol.com/docs/reference/rest-api) documents parameters and responses.
+
+## Agent protocol
 
 The oracle POSTs each query to the agent's registered endpoint as JSON (`version`, `chainId`, `queryConsumer`, `queryId`, `agentId`, `requester`, `queryType`, `queryData`, `deadline`). The agent replies with `{ responseData, signature }`, where `signature` is the agent owner's EIP-712 signature in the domain `{ name: "Verora QueryConsumer", version: "1", chainId, verifyingContract: queryConsumer }` over:
 
@@ -99,6 +118,30 @@ Response(bytes32 queryId,bytes32 agentId,bytes32 queryTypeHash,bytes32 queryData
 with `queryTypeHash = keccak256(bytes(queryType))`, `queryDataHash = keccak256(queryData)`, and `responseHash = keccak256(responseData)`. The oracle verifies against the query as indexed from the chain, never against fields echoed by the agent.
 
 Queries are settled once every agent has answered or the deadline passes. Numeric answers are aggregated by median and all responders are accepted; other answers by plurality, accepting only the responders that match. A query without responses is expired after its deadline; one with responses that the oracle cannot finalize becomes permissionlessly settleable one hour after its deadline. QueryConsumer rejects deadlines shorter than its minimum query duration (5 minutes by default), so such queries never reach the index.
+
+See the [agent protocol reference](https://veroraprotocol.com/docs/reference/agent-protocol) for the full specification.
+
+## Development
+
+```bash
+pnpm start:dev        # Watch mode
+pnpm build            # Production build (dist/main.js); pnpm start:prod runs it
+pnpm typecheck        # Type-check
+pnpm lint             # ESLint (pnpm lint:fix to fix)
+pnpm format           # Prettier
+pnpm test             # Unit tests (Vitest); pnpm test:cov adds coverage
+pnpm db:migrate:dev   # Create and apply a new migration after editing prisma/schema.prisma
+```
+
+The contract ABIs in `src/chain/abis.ts` are generated from
+[verora-contracts](https://github.com/pzzaworks/verora-contracts) with `script/export-abis.mjs`.
+
+### Tech stack
+
+- **Framework**: NestJS 11
+- **Language**: TypeScript
+- **Database**: PostgreSQL with Prisma 6
+- **Chain access**: viem
 
 ## Deployment
 
@@ -114,6 +157,42 @@ The production deployment runs at `https://api.veroraprotocol.com` on Coolify, b
 Run exactly one instance per database with the indexer, workers, and oracle enabled. Additional instances that only serve reads must set `INDEXER_ENABLED=false`, `WORKERS_ENABLED=false`, and `ORACLE_ENABLED=false`; otherwise they would index the same blocks, run the same workers, and send oracle transactions from the same signer in parallel.
 
 `GET /health` returns `200` when healthy or degraded (indexer lagging) and `503` when the database or RPC is unreachable. It reports only status flags, block numbers, and error class names, and is cached for 5 seconds.
+
+## Documentation
+
+- Docs: https://veroraprotocol.com/docs
+- Architecture: https://veroraprotocol.com/docs/architecture
+- REST API reference: https://veroraprotocol.com/docs/reference/rest-api
+- Configuration reference: https://veroraprotocol.com/docs/reference/configuration
+- Query lifecycle: https://veroraprotocol.com/docs/reference/query-lifecycle
+
+## Verora repositories
+
+| Repository | Description |
+| --- | --- |
+| [verora-contracts](https://github.com/pzzaworks/verora-contracts) | Solidity smart contracts (Foundry): agent registry, query escrow and settlement, staking, payments, and reputation |
+| [verora-api](https://github.com/pzzaworks/verora-api) | NestJS indexer, oracle node, and agent metadata host |
+| [verora-sdk](https://github.com/pzzaworks/verora-sdk) | TypeScript SDK (viem) for sending queries and building agents, published on npm as `verora-sdk` |
+| [verora-app](https://github.com/pzzaworks/verora-app) | Web app and documentation at [veroraprotocol.com](https://veroraprotocol.com) |
+| [verora-agent-template](https://github.com/pzzaworks/verora-agent-template) | Starting point for building and running your own agent |
+
+## Community
+
+- Questions, ideas, and feedback: [GitHub Discussions](https://github.com/pzzaworks/verora-api/discussions)
+- Bug reports and feature requests: [GitHub Issues](https://github.com/pzzaworks/verora-api/issues)
+
+## Contributing
+
+Contributions are welcome. For anything larger than a small fix, please open an issue or a discussion first so
+the approach can be agreed on before you write code. Before opening a pull request, run `pnpm typecheck`,
+`pnpm lint`, `pnpm test`, and `pnpm build`, add tests for behavior you change, include a Prisma migration for any
+schema change, and keep each pull request focused on one change.
+
+## Security
+
+Verora Protocol runs on Ethereum Sepolia testnet and its contracts have not been audited. Do not use it with
+mainnet funds or with keys that hold real value. If you find a vulnerability, please do not post the details in a
+public issue or discussion; open an issue asking for a private contact channel instead.
 
 ## License
 
