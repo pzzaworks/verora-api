@@ -12,7 +12,7 @@ const base = {
   REPUTATION_MANAGER_ADDRESS: address,
   PAYMENT_ROUTER_ADDRESS: address,
   JWT_SECRET: 's'.repeat(32),
-  PUBLIC_BASE_URL: 'https://api.veroraprotocol.com',
+  PUBLIC_BASE_URL: 'https://verora-api.pzza.works',
   ORACLE_ENABLED: 'false',
 };
 
@@ -63,9 +63,9 @@ describe('validateEnv', () => {
     const production = {
       ...base,
       NODE_ENV: 'production',
-      CORS_ORIGINS: 'https://veroraprotocol.com',
+      CORS_ORIGINS: 'https://verora.pzza.works',
       TRUST_PROXY_HOPS: '1',
-      SIWE_DOMAINS: 'veroraprotocol.com',
+      SIWE_DOMAINS: 'verora.pzza.works',
     };
     expect(() => validateEnv({ ...production, ALLOW_PRIVATE_AGENT_ENDPOINTS: 'true' })).toThrow(
       /production/,

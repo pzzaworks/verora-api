@@ -133,6 +133,11 @@ export class EnvironmentVariables {
   @IsUrl({ require_tld: false, require_protocol: true })
   PUBLIC_BASE_URL!: string;
 
+  /** Earlier public URLs of this API. On-chain metadata URIs keep them forever, so they still resolve locally. */
+  @Transform(toList)
+  @IsUrl({ require_tld: false, require_protocol: true }, { each: true })
+  PREVIOUS_BASE_URLS: string[] = [];
+
   /** Browser origins allowed by CORS */
   @Transform(toList)
   @IsUrl({ require_tld: false, require_protocol: true }, { each: true })

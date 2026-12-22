@@ -44,8 +44,9 @@ function createService(usage: Usage = {}) {
     $executeRaw: vi.fn().mockResolvedValue(0),
   };
   const chain = { getSafeBlockNumber: () => Promise.resolve(usage.safeHead ?? 1000n) };
-  const values = new Map<keyof EnvironmentVariables, string | boolean>([
+  const values = new Map<keyof EnvironmentVariables, string | boolean | string[]>([
     ['PUBLIC_BASE_URL', 'https://api.verora.test/'],
+    ['PREVIOUS_BASE_URLS', ['https://old.verora.test/']],
     ['WORKERS_ENABLED', false],
   ]);
   const config = {
@@ -136,6 +137,18 @@ describe('MetadataService', () => {
     expect(service.localDocumentId(`https://api.verora.test/metadata/${id}`)).toBe(id);
     expect(service.localDocumentId(`https://evil.test/metadata/${id}`)).toBeNull();
     expect(service.localDocumentId('https://api.verora.test/metadata/../x')).toBeNull();
+  });
+
+  it('keeps resolving URIs and images under an earlier public URL', () => {
+    const { service } = createService();
+    const id = 'a'.repeat(64);
+    expect(service.localDocumentId(`https://old.verora.test/metadata/${id}`)).toBe(id);
+    expect(service.currentAssetUrl(`https://old.verora.test/assets/${id}`)).toBe(
+      `https://api.verora.test/assets/${id}`,
+    );
+    expect(service.currentAssetUrl('https://cdn.example.com/b.png')).toBe(
+      'https://cdn.example.com/b.png',
+    );
   });
 });
 

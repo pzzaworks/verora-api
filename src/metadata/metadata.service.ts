@@ -87,6 +87,7 @@ interface ParsedImage {
 export class MetadataService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(MetadataService.name);
   private readonly baseUrl: string;
+  private readonly previousBaseUrls: string[];
   private readonly workersEnabled: boolean;
   private timer: NodeJS.Timeout | null = null;
   private stopped = false;
@@ -97,6 +98,9 @@ export class MetadataService implements OnApplicationBootstrap, OnModuleDestroy 
     config: ConfigService<EnvironmentVariables, true>,
   ) {
     this.baseUrl = config.get('PUBLIC_BASE_URL', { infer: true }).replace(/\/+$/, '');
+    this.previousBaseUrls = config
+      .get('PREVIOUS_BASE_URLS', { infer: true })
+      .map((url) => url.replace(/\/+$/, ''));
     this.workersEnabled = config.get('WORKERS_ENABLED', { infer: true });
   }
 
@@ -163,10 +167,18 @@ export class MetadataService implements OnApplicationBootstrap, OnModuleDestroy 
 
   /** Whether a metadata URI points at this API, so it can be resolved without an outbound request */
   localDocumentId(uri: string): string | null {
-    const prefix = `${this.baseUrl}/metadata/`;
-    if (!uri.startsWith(prefix)) return null;
+    const prefix = [this.baseUrl, ...this.previousBaseUrls]
+      .map((base) => `${base}/metadata/`)
+      .find((candidate) => uri.startsWith(candidate));
+    if (!prefix) return null;
     const id = uri.slice(prefix.length);
     return /^[0-9a-f]{64}$/.test(id) ? id : null;
+  }
+
+  /** Moves an image URL hosted under an earlier public URL of this API to the current one */
+  currentAssetUrl(url: string): string {
+    const previous = this.previousBaseUrls.find((base) => url.startsWith(`${base}/assets/`));
+    return previous ? `${this.baseUrl}${url.slice(previous.length)}` : url;
   }
 
   /**

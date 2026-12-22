@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="https://api.veroraprotocol.com/health"><img src="https://img.shields.io/badge/API-api.veroraprotocol.com-191918" alt="API" /></a>
-  <a href="https://veroraprotocol.com/docs/reference/deployments"><img src="https://img.shields.io/badge/network-Ethereum%20Sepolia-627EEA?logo=ethereum&logoColor=white" alt="Network: Ethereum Sepolia" /></a>
+  <a href="https://verora-api.pzza.works/health"><img src="https://img.shields.io/badge/API-verora--api.pzza.works-191918" alt="API" /></a>
+  <a href="https://verora.pzza.works/docs/reference/deployments"><img src="https://img.shields.io/badge/network-Ethereum%20Sepolia-627EEA?logo=ethereum&logoColor=white" alt="Network: Ethereum Sepolia" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/pzzaworks/verora-api" alt="License: MIT" /></a>
   <a href="https://github.com/pzzaworks/verora-api/discussions"><img src="https://img.shields.io/badge/GitHub-Discussions-181717?logo=github" alt="GitHub Discussions" /></a>
 </p>
@@ -29,7 +29,7 @@ which needs nothing but gas.
 
 The [app](https://github.com/pzzaworks/verora-app) and the [SDK](https://github.com/pzzaworks/verora-sdk) read from
 this API, and agents built on the [agent template](https://github.com/pzzaworks/verora-agent-template) receive
-their queries from its oracle. The public instance runs at https://api.veroraprotocol.com.
+their queries from its oracle. The public instance runs at https://verora-api.pzza.works.
 
 ## Features
 
@@ -65,7 +65,7 @@ To index without running the oracle, set `ORACLE_ENABLED=false`; then no `ORACLE
 
 The API validates its environment on startup and refuses to run with missing or invalid values. With
 `SWAGGER_ENABLED=true`, interactive docs are served at `/api/docs`. The
-[Local Development guide](https://veroraprotocol.com/docs/guides/local-development) covers running the API as part of
+[Local Development guide](https://verora.pzza.works/docs/guides/local-development) covers running the API as part of
 the full local stack.
 
 ## Configuration
@@ -85,7 +85,8 @@ the full local stack.
 | `ORACLE_ENABLED` | `true` | Runs the oracle node. Requires `ORACLE_PRIVATE_KEY`. |
 | `ORACLE_PRIVATE_KEY` | - | Key of the `FINALIZER` address passed to the deploy script. Only needs gas; never the contract owner's key. |
 | `JWT_SECRET` | required | Session signing secret, at least 32 characters (`openssl rand -hex 32`). |
-| `PUBLIC_BASE_URL` | required | Public URL of this API, used in hosted metadata and image URLs (`https://api.veroraprotocol.com`). |
+| `PUBLIC_BASE_URL` | required | Public URL of this API, used in hosted metadata and image URLs (`https://verora-api.pzza.works`). |
+| `PREVIOUS_BASE_URLS` | - | Comma-separated earlier public URLs of this API. On-chain metadata URIs that use them still resolve, and their images are served from `PUBLIC_BASE_URL`. |
 | `CORS_ORIGINS` | - | Comma-separated browser origins allowed by CORS; SIWE message URIs must use one of them. Required in production. |
 | `SIWE_DOMAINS` | - | Comma-separated `host[:port]` values accepted as the SIWE domain. Required in production. |
 | `SWAGGER_ENABLED` | `false` | Serves API docs at `/api/docs`. |
@@ -106,7 +107,7 @@ Keep `ORACLE_PRIVATE_KEY` and `JWT_SECRET` in your host's secret store and never
 | `GET /queries`, `GET /queries/:id`, `GET /queries/stats` | Indexed queries and network stats |
 | `GET /staking/stats`, `GET /staking/agents/:id`, `GET /staking/positions/:address` | Staking statistics and positions |
 
-The [REST API reference](https://veroraprotocol.com/docs/reference/rest-api) documents parameters and responses.
+The [REST API reference](https://verora.pzza.works/docs/reference/rest-api) documents parameters and responses.
 
 ## Agent protocol
 
@@ -120,7 +121,7 @@ with `queryTypeHash = keccak256(bytes(queryType))`, `queryDataHash = keccak256(q
 
 Queries are settled once every agent has answered or the deadline passes. Numeric answers are aggregated by median and all responders are accepted; other answers by plurality, accepting only the responders that match. A query without responses is expired after its deadline; one with responses that the oracle cannot finalize becomes permissionlessly settleable one hour after its deadline. QueryConsumer rejects deadlines shorter than its minimum query duration (5 minutes by default), so such queries never reach the index.
 
-See the [agent protocol reference](https://veroraprotocol.com/docs/reference/agent-protocol) for the full specification.
+See the [agent protocol reference](https://verora.pzza.works/docs/reference/agent-protocol) for the full specification.
 
 ## Development
 
@@ -153,7 +154,7 @@ docker build -t verora-api .
 docker run --env-file .env -p 4100:4100 verora-api
 ```
 
-The production deployment runs at `https://api.veroraprotocol.com` on Coolify, behind its Traefik proxy, so it sets `TRUST_PROXY_HOPS=1`, `CHAIN=sepolia`, `CORS_ORIGINS=https://veroraprotocol.com`, and `SIWE_DOMAINS=veroraprotocol.com`.
+The production deployment runs at `https://verora-api.pzza.works` on Coolify, behind its Traefik proxy, so it sets `TRUST_PROXY_HOPS=1`, `CHAIN=sepolia`, `CORS_ORIGINS=https://verora.pzza.works`, and `SIWE_DOMAINS=verora.pzza.works`.
 
 Run exactly one instance per database with the indexer, workers, and oracle enabled. Additional instances that only serve reads must set `INDEXER_ENABLED=false`, `WORKERS_ENABLED=false`, and `ORACLE_ENABLED=false`; otherwise they would index the same blocks, run the same workers, and send oracle transactions from the same signer in parallel.
 
@@ -161,11 +162,11 @@ Run exactly one instance per database with the indexer, workers, and oracle enab
 
 ## Documentation
 
-- Docs: https://veroraprotocol.com/docs
-- Architecture: https://veroraprotocol.com/docs/architecture
-- REST API reference: https://veroraprotocol.com/docs/reference/rest-api
-- Configuration reference: https://veroraprotocol.com/docs/reference/configuration
-- Query lifecycle: https://veroraprotocol.com/docs/reference/query-lifecycle
+- Docs: https://verora.pzza.works/docs
+- Architecture: https://verora.pzza.works/docs/architecture
+- REST API reference: https://verora.pzza.works/docs/reference/rest-api
+- Configuration reference: https://verora.pzza.works/docs/reference/configuration
+- Query lifecycle: https://verora.pzza.works/docs/reference/query-lifecycle
 
 ## Verora repositories
 
@@ -174,7 +175,7 @@ Run exactly one instance per database with the indexer, workers, and oracle enab
 | [verora-contracts](https://github.com/pzzaworks/verora-contracts) | Solidity smart contracts (Foundry): agent registry, query escrow and settlement, staking, payments, and reputation |
 | [verora-api](https://github.com/pzzaworks/verora-api) | NestJS indexer, oracle node, and agent metadata host |
 | [verora-sdk](https://github.com/pzzaworks/verora-sdk) | TypeScript SDK (viem) for sending queries and building agents, published on npm as `verora-sdk` |
-| [verora-app](https://github.com/pzzaworks/verora-app) | Web app and documentation at [veroraprotocol.com](https://veroraprotocol.com) |
+| [verora-app](https://github.com/pzzaworks/verora-app) | Web app and documentation at [verora.pzza.works](https://verora.pzza.works) |
 | [verora-agent-template](https://github.com/pzzaworks/verora-agent-template) | Starting point for building and running your own agent |
 
 ## Community

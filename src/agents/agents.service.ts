@@ -100,13 +100,27 @@ export class AgentsService implements OnApplicationBootstrap, OnModuleDestroy {
       this.prisma.agent.count({ where }),
     ]);
 
-    return { data: agents.map(toView), page: query.page, limit: query.limit, total };
+    return {
+      data: agents.map((agent) => this.toView(agent)),
+      page: query.page,
+      limit: query.limit,
+      total,
+    };
   }
 
   async get(id: string): Promise<AgentView> {
     const agent = await this.prisma.agent.findUnique({ where: { id } });
     if (!agent) throw new NotFoundException('Agent not found');
-    return toView(agent);
+    return this.toView(agent);
+  }
+
+  private toView(agent: Agent): AgentView {
+    const view = toView(agent);
+    if (!view.metadata) return view;
+    const metadata = { ...view.metadata };
+    if (metadata.image) metadata.image = this.metadataService.currentAssetUrl(metadata.image);
+    if (metadata.banner) metadata.banner = this.metadataService.currentAssetUrl(metadata.banner);
+    return { ...view, metadata };
   }
 
   /**
